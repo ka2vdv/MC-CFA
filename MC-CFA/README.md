@@ -1,5 +1,7 @@
 # MC-CFA
 
+A collaboration between Katoo van de Ven and Ana Oprițescu.
+
 **A Monte Carlo study of measurement-invariance tests for ordinal multigroup CFA.** It compares the χ² difference test with the permutation test (`semTools::permuteMeasEq`), with Likert items treated either as ordinal or as continuous. The population values come from a 4-factor CFA fitted to Fisher Temperament Inventory (FTI) data, with right-handed respondents compared against left-handed and ambidextrous respondents.
 
 Written in R with **lavaan**, **semTools** and **MASS**.
