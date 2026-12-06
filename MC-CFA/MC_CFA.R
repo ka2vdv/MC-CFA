@@ -435,3 +435,171 @@ if (!exists("SKIP_RUN")) {
 }
 writeLines(capture.output(sessionInfo()), "sessionInfo.txt")
 sessionInfo()
+
+#Box Plots with invariant loadings 
+library(ggplot2)
+
+raw <- readRDS("results_raw.rds")
+NREP_BOX <- max(raw$rep[grepl("^perm_", raw$method)])        # 200
+raw <- raw[raw$rep <= NREP_BOX & !is.na(raw$p), ]            # same 200 data sets for all methods
+
+lab <- c(chisq_ordinal    = "Chi-sq.,\nordinal",
+         chisq_continuous = "Chi-sq.,\ncontinuous",
+         perm_ordinal     = "Perm.,\nordinal",
+         perm_continuous  = "Perm.,\ncontinuous")
+raw$Method  <- factor(lab[raw$method], levels = lab)
+raw$truth   <- factor(raw$truth, levels = c("none", "small", "large"),
+                      labels = c("Invariant loadings", "Small non-invariance", "Large non-invariance"))
+raw$balance <- factor(raw$balance, levels = c("balanced", "unbalanced"),
+                      labels = c("Balanced groups", "Unbalanced groups"))
+raw$family  <- ifelse(grepl("^chisq", raw$method), "Chi-square", "Permutation")
+
+p <- ggplot(raw, aes(x = Method, y = p, fill = family)) +
+  geom_hline(yintercept = 0.05, colour = "grey40", linetype = "dotted") +   # p = .05
+  geom_boxplot(width = 0.6, outlier.size = 0.6, outlier.alpha = 0.5, linewidth = 0.4) +
+  facet_grid(truth ~ balance) +
+  scale_fill_manual(values = c("Chi-square" = "grey80", "Permutation" = "white"), guide = "none") +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25),
+                     labels = function(x) sub("^0\\.", ".", sub("\\.0+$", "", format(x, nsmall = 1)))) +
+  labs(x = NULL, y = "p-value") +
+  theme_classic(base_size = 10, base_family = "serif") +
+  theme(strip.background = element_blank(), strip.text = element_text(face = "bold"),
+        axis.text.x = element_text(size = 8))
+
+ggsave("figure1_pvalues.png", p, width = 6.5, height = 5.4, dpi = 300)
+
+#APA tables 
+
+library(flextable)
+library(officer)
+
+perf <- read.csv("performance_table.csv", stringsAsFactors = FALSE)
+OUT  <- "apa_tables_1_2.docx"
+
+## ---- Labels ----
+lab <- c(chisq_ordinal    = "Chi-square, ordinal",
+         chisq_continuous = "Chi-square, continuous",
+         perm_ordinal     = "Permutation, ordinal",
+         perm_continuous  = "Permutation, continuous")
+perf$Method  <- factor(lab[perf$method], levels = lab)
+perf$truth   <- factor(perf$truth,   levels = c("none", "small", "large"))
+perf$balance <- factor(perf$balance, levels = c("balanced", "unbalanced"))
+
+## APA: no leading zero for values that cannot exceed 1
+fmt <- function(x, d = 3) sub("^(-?)0\\.", "\\1.", formatC(x, format = "f", digits = d))
+est_se <- function(r, s) ifelse(is.na(r), "NA", paste0(fmt(r), " (", fmt(s), ")"))
+
+get <- function(truth, balance, method, col)
+  perf[[col]][perf$truth == truth & perf$balance == balance & perf$method == method]
+reps <- function(method) perf$n_reps[perf$method == method][1]
+
+## ---- APA formatting of a flextable ----
+apa <- function(ft, n_header = 1, left_cols = 1) {
+  rule <- fp_border(color = "black", width = 1)
+  ft <- border_remove(ft)
+  ft <- font(ft, fontname = "Times New Roman", part = "all")
+  ft <- fontsize(ft, size = 10, part = "all")
+  ft <- align(ft, j = seq_len(ncol(ft$body$dataset)), align = "center", part = "all")
+  ft <- align(ft, j = seq_len(left_cols), align = "left", part = "all")
+  ft <- hline_top(ft, border = rule, part = "header")
+  ft <- hline_bottom(ft, border = rule, part = "header")
+  ft <- hline_bottom(ft, border = rule, part = "body")
+  ft <- padding(ft, padding.top = 2, padding.bottom = 2, part = "all")
+  ft <- autofit(ft)
+  fit_to_width(ft, max_width = 6.3)
+}
+
+## ---- Word document helper ----
+doc <- read_docx()
+add_table <- function(doc, number, title, ft, note) {
+  doc <- body_add_fpar(doc, fpar(ftext(number, fp_text(bold = TRUE, font.family = "Times New Roman", font.size = 11))))
+  doc <- body_add_fpar(doc, fpar(ftext(title,  fp_text(italic = TRUE, font.family = "Times New Roman", font.size = 11))))
+  doc <- body_add_flextable(doc, ft)
+  doc <- body_add_fpar(doc, fpar(
+    ftext("Note. ", fp_text(italic = TRUE, font.family = "Times New Roman", font.size = 9)),
+    ftext(note,     fp_text(font.family = "Times New Roman", font.size = 9))))
+  body_add_par(doc, "", style = "Normal")
+}
+
+## ---- Table 1: Type I error rate (invariant loadings) ----
+t1 <- data.frame(
+  Method = unname(lab),
+  Reps   = vapply(names(lab), reps, numeric(1)),
+  Balanced   = vapply(names(lab), function(m) est_se(get("none", "balanced",   m, "rejection"), get("none", "balanced",   m, "mcse")), ""),
+  Unbalanced = vapply(names(lab), function(m) est_se(get("none", "unbalanced", m, "rejection"), get("none", "unbalanced", m, "mcse")), ""),
+  check.names = FALSE)
+ft1 <- flextable(t1)
+ft1 <- set_header_labels(ft1, Reps = "Repetitions")
+ft1 <- add_header_row(ft1, top = TRUE, values = c("", "Group sizes"), colwidths = c(2, 2))
+ft1 <- apa(ft1)
+ft1 <- hline(ft1, i = 1, j = 3:4, border = fp_border(color = "black", width = 0.75), part = "header")
+doc <- add_table(doc, "Table 1", "Type I Error Rate of Each Method When the Loadings Are Invariant", ft1,
+                  "The nominal level is .05.")
+
+## ---- Table 2: Power (small and large non-invariance) ----
+pw <- function(truth, balance, m)
+  est_se(get(truth, balance, m, "rejection"), get(truth, balance, m, "mcse"))
+t2 <- data.frame(
+  Method = unname(lab),
+  Reps   = vapply(names(lab), reps, numeric(1)),
+  sb = vapply(names(lab), function(m) pw("small", "balanced",   m), ""),
+  su = vapply(names(lab), function(m) pw("small", "unbalanced", m), ""),
+  lb = vapply(names(lab), function(m) pw("large", "balanced",   m), ""),
+  lu = vapply(names(lab), function(m) pw("large", "unbalanced", m), ""))
+ft2 <- flextable(t2)
+ft2 <- set_header_labels(ft2, Reps = "Repetitions", sb = "Balanced", su = "Unbalanced",
+                         lb = "Balanced", lu = "Unbalanced")
+ft2 <- add_header_row(ft2, top = TRUE, values = c("", "Small non-invariance", "Large non-invariance"),
+                      colwidths = c(2, 2, 2))
+ft2 <- apa(ft2)
+thin <- fp_border(color = "black", width = 0.75)
+ft2 <- hline(ft2, i = 1, j = 3:4, border = thin, part = "header")
+ft2 <- hline(ft2, i = 1, j = 5:6, border = thin, part = "header")
+doc <- add_table(doc, "Table 2", "Power of Each Method to Detect Non-Invariant Loadings", ft2,
+                 "Columns show the size of the non-invariance and the group sizes.")
+
+print(doc, target = OUT)
+cat("Saved:", normalizePath(OUT), "\n")
+
+## ---- Table 3: Failed / non-converged analyses ------------------------------------
+fcell <- function(truth, balance, m) {
+  nf <- get(truth, balance, m, "n_failed"); n <- get(truth, balance, m, "n_reps")
+  sprintf("%d / %d (%.1f%%)", nf, n, 100 * nf / n)
+}
+cond_cols <- expand.grid(balance = c("balanced", "unbalanced"), truth = c("none", "small", "large"),
+                         stringsAsFactors = FALSE)
+t3 <- data.frame(Method = unname(lab))
+for (k in seq_len(nrow(cond_cols)))
+  t3[[paste0("c", k)]] <- vapply(names(lab), function(m) fcell(cond_cols$truth[k], cond_cols$balance[k], m), "")
+ft3 <- flextable(t3)
+ft3 <- set_header_labels(ft3, c1 = "Balanced", c2 = "Unbalanced", c3 = "Balanced",
+                         c4 = "Unbalanced", c5 = "Balanced", c6 = "Unbalanced")
+ft3 <- add_header_row(ft3, top = TRUE, values = c("", "Invariant loadings", "Small non-invariance", "Large non-invariance"),
+                      colwidths = c(1, 2, 2, 2))
+ft3 <- apa(ft3)
+for (j in list(2:3, 4:5, 6:7)) ft3 <- hline(ft3, i = 1, j = j, border = thin, part = "header")
+ft3 <- fontsize(ft3, size = 9, part = "all")
+doc <- body_add_break(doc)
+doc <- add_table(doc, "Table A1", "Failed or Non-Converged Analyses per Method and Condition", ft3,
+                 "Cells show the number of failed analyses / number of repetitions (percentage).")
+
+## ---- Appendix Table A1: all conditions ----------------------------------------------
+a1 <- perf[order(perf$truth, perf$balance, perf$Method), ]
+a1 <- data.frame(
+  Truth      = c(none = "Invariant", small = "Small", large = "Large")[as.character(a1$truth)],
+  Balance    = ifelse(a1$balance == "balanced", "Balanced", "Unbalanced"),
+  Method     = as.character(a1$Method),
+  Reps       = a1$n_reps,
+  Rejection  = fmt(a1$rejection),
+  MCSE       = fmt(a1$mcse),
+  Seconds    = formatC(a1$mean_secs, format = "f", digits = 1))
+ft4 <- flextable(a1)
+ft4 <- set_header_labels(ft4, Truth = "Non-invariance", Reps = "Repetitions",
+                         Rejection = "Rejection rate", MCSE = "MCSE", Seconds = "Mean time (s)")
+ft4 <- apa(ft4, left_cols = 3)
+ft4 <- fontsize(ft4, size = 9, part = "all")
+doc <- add_table(doc, "Table A2", "Rejection Rates, Monte Carlo Standard Errors, and Computing Time for All Conditions", ft4,
+                 "Rejection rate is the Type I error rate when there is no non-invariance and the power otherwise. MCSE = Monte Carlo standard error. Mean time is seconds per repetition for one analysis.")
+
+print(doc, target = OUT)
+cat("Saved:", normalizePath(OUT), "\n")
