@@ -109,6 +109,9 @@ MC-CFA/
 install.packages(c("lavaan", "semTools", "MASS"))
 setwd("path/to/MC-CFA")   # the script uses paths relative to the repository root
 source("MC_CFA.R")
+#Plots packages
+install.packages("ggplot2") 
+install.packages(c("flextable", "officer"))
 ```
 
 The script runs in this order:
